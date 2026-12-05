@@ -147,6 +147,39 @@ const buildPlaceholderImage = (gameId) => {
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 };
 
+
+// Model fallback chain. Google retires Gemini models on a schedule (gemini-2.5-flash
+// was cut over to a different model on 2026-12-01), so a single hard-coded model name
+// is a single point of failure for every request. GEMINI_MODEL (optional) is tried
+// first; the rest are fallbacks. If a model errors, the next one is tried.
+const MODEL_CHAIN = [
+  process.env.GEMINI_MODEL,
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-lite',
+].filter((m, i, arr) => m && arr.indexOf(m) === i);
+
+let lastGoodModel = null;
+
+const generateWithFallback = async (ai, params) => {
+  const chain = lastGoodModel
+    ? [lastGoodModel, ...MODEL_CHAIN.filter(m => m !== lastGoodModel)]
+    : MODEL_CHAIN;
+  let lastError;
+  for (const model of chain) {
+    try {
+      const response = await ai.models.generateContent({ ...params, model });
+      if (!response.text) throw new Error(`Empty response from ${model} (possibly blocked by safety filters).`);
+      lastGoodModel = model;
+      return response;
+    } catch (err) {
+      console.error(`[gemini] model ${model} failed:`, err?.status ?? '', err?.message ?? err);
+      lastError = err;
+    }
+  }
+  throw lastError;
+};
+
 // POST /api/recommendations - Get game recommendations
 app.post('/api/recommendations', aiLimiter, async (req, res) => {
   try {
@@ -167,7 +200,6 @@ app.post('/api/recommendations', aiLimiter, async (req, res) => {
     }
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const modelName = 'gemini-2.5-flash';
     const langName = getLanguageName(language);
     const isEnglish = language === 'en';
 
@@ -192,8 +224,7 @@ app.post('/api/recommendations', aiLimiter, async (req, res) => {
       : { summary_en: { type: Type.STRING }, summary_localized: { type: Type.STRING } };
     const summaryRequired = isEnglish ? ['summary_en'] : ['summary_en', 'summary_localized'];
 
-    const response = await ai.models.generateContent({
-      model: modelName,
+    const response = await generateWithFallback(ai, {
       contents: prompt,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
@@ -251,7 +282,6 @@ app.post('/api/game-detail', aiLimiter, async (req, res) => {
     if (cachedDetail) return res.json(cachedDetail);
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const modelName = 'gemini-2.5-flash';
     const langName = getLanguageName(language);
 
     const prompt = `
@@ -282,8 +312,7 @@ app.post('/api/game-detail', aiLimiter, async (req, res) => {
       4. Every interaction must be logical for this specific game and match level (${filters.level.join(', ')}).
     `;
 
-    const response = await ai.models.generateContent({
-      model: modelName,
+    const response = await generateWithFallback(ai, {
       contents: prompt,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,

@@ -301,7 +301,7 @@ const App: React.FC = () => {
           Footer.tsx already renders one, and two <footer> landmarks on the
           same page is itself an axe violation (landmark-unique). */}
       {!isLoading && currentScreen !== AppScreen.AUTH && (
-        <aside aria-label="Advertisement" className="relative z-10">
+        <aside aria-label="Advertisement" className="relative z-10 isolate" style={{ contain: 'layout paint' }}>
           <AdBanner isDark={settings.darkMode} isLoading={isLoading} />
         </aside>
       )}

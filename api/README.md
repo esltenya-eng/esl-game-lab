@@ -63,5 +63,6 @@ Automatically deployed to Google Cloud Run via GitHub Actions when pushing to ma
 | Variable | Description | Required |
 |----------|-------------|----------|
 | `GEMINI_API_KEY` | Google Gemini API key | Yes |
+| `GEMINI_MODEL` | Preferred Gemini model (tried first; built-in fallbacks follow) | No |
 | `SYSTEM_INSTRUCTION` | System instruction for Gemini | No (has default) |
 | `PORT` | Server port | No (default: 8080) |
