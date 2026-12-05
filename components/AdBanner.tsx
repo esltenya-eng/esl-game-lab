@@ -104,8 +104,8 @@ export const AdBanner: React.FC<Props> = ({ isDark, isLoading }) => {
         `}>
           <div 
             ref={containerRef}
-            className="flex justify-center items-center w-full min-h-[90px] overflow-hidden bg-transparent"
-            style={{ minHeight: '94px' }}
+            className="flex justify-center items-center w-full min-h-[90px] overflow-hidden bg-transparent relative z-0"
+            style={{ minHeight: '94px', contain: 'layout paint' }}
           >
             {/* Ad Content Injected Here */}
           </div>
