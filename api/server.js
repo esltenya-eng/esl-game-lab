@@ -367,8 +367,10 @@ app.post('/api/game-detail', aiLimiter, async (req, res) => {
     try {
       const persistedId = await persistGame(adminDb, () => FieldValue.serverTimestamp(), parsed);
       if (persistedId) parsed.persistedId = persistedId;
+      else parsed.persistDebug = adminDb ? 'persistGame returned null' : 'adminDb is null (init failed)';
     } catch (err) {
       console.error('[firestore] persist failed:', err?.code ?? '', err?.message ?? err);
+      parsed.persistDebug = `${err?.code ?? ''} ${String(err?.message ?? err).slice(0, 200)}`.trim(); // TEMPORARY
     }
     setCachedResponse(detailCache, detailCacheKey, parsed);
     res.json(parsed);
