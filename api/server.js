@@ -3,6 +3,9 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import rateLimit from 'express-rate-limit';
 import { GoogleGenAI, Type } from '@google/genai';
+import { initializeApp as initAdminApp, applicationDefault } from 'firebase-admin/app';
+import { getFirestore as getAdminFirestore, FieldValue } from 'firebase-admin/firestore';
+import { persistGame } from './persist.js';
 
 dotenv.config();
 
@@ -12,6 +15,19 @@ const sanitizeInput = (str, maxLen = 100) => {
   if (!str || typeof str !== 'string') return '';
   return str.replace(/[\r\n`]/g, ' ').trim().slice(0, maxLen);
 };
+
+// Firestore (Admin SDK, uses the Cloud Run service account). Lazy + failure-tolerant:
+// if it cannot initialise, generation still works and the client just gets no share link.
+let adminDb = null;
+try {
+  initAdminApp({
+    credential: applicationDefault(),
+    projectId: process.env.FIREBASE_PROJECT_ID || 'esl-game-lab',
+  });
+  adminDb = getAdminFirestore();
+} catch (err) {
+  console.error('[firestore] Admin init failed; share links disabled:', err?.message ?? err);
+}
 
 // In-memory cache for recommendations and game details
 const recommendationCache = new Map();
@@ -365,6 +381,13 @@ app.post('/api/game-detail', aiLimiter, async (req, res) => {
     const rawDetailText = response.text;
     if (!rawDetailText) throw new Error('Gemini returned an empty response for game detail.');
     const parsed = JSON.parse(rawDetailText);
+    // Persist what WE generated so the client can offer a share link. Never fatal.
+    try {
+      const persistedId = await persistGame(adminDb, () => FieldValue.serverTimestamp(), parsed);
+      if (persistedId) parsed.persistedId = persistedId;
+    } catch (err) {
+      console.error('[firestore] persist failed:', err?.code ?? '', err?.message ?? err);
+    }
     setCachedResponse(detailCache, detailCacheKey, parsed);
     res.json(parsed);
   } catch (error) {
