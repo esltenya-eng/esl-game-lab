@@ -196,24 +196,6 @@ const generateWithFallback = async (ai, params) => {
   throw lastError;
 };
 
-// GET /api/diag - Per-model connectivity check (no secrets returned). Lets us see
-// WHY generation fails (bad key, quota, retired model) without access to server logs.
-app.get('/api/diag', aiLimiter, async (req, res) => {
-  const out = { keyPresent: !!process.env.GEMINI_API_KEY, keyLength: (process.env.GEMINI_API_KEY || '').length, models: {} };
-  if (out.keyPresent) {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    for (const model of MODEL_CHAIN) {
-      try {
-        const r = await ai.models.generateContent({ model, contents: 'Reply with the single word: ok' });
-        out.models[model] = { ok: true, text: (r.text || '').slice(0, 20) };
-      } catch (err) {
-        out.models[model] = { ok: false, status: err?.status ?? null, message: String(err?.message ?? err).slice(0, 300) };
-      }
-    }
-  }
-  res.json(out);
-});
-
 // POST /api/recommendations - Get game recommendations
 app.post('/api/recommendations', aiLimiter, async (req, res) => {
   try {
