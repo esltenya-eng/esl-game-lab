@@ -246,29 +246,38 @@ export const useGameEngine = (language: SupportedLanguage) => {
 
       if (currentRequestId !== lastRequestIdRef.current) return false;
 
-      const mergedDetail: GameDetail = { ...detail, tags: [...game.tags] };
+      // The API stores the game in Firestore itself (browsers can't write there) and
+      // returns the stored id. Strip it from the detail so it isn't saved back into caches.
+      const { persistedId: serverPersistedId, ...detailOnly } = detail as GameDetail & { persistedId?: string };
+      const mergedDetail: GameDetail = { ...detailOnly, tags: [...game.tags] };
       setSelectedDetail(mergedDetail);
-      setShareStatus('saving');
       setMilestone(100);
       setTimeout(() => {
         if (currentRequestId === lastRequestIdRef.current) setIsLoading(false);
       }, 500);
 
-      // Async persist to Firestore — does not block render
-      persistGameDetail(mergedDetail).then(storedId => {
-        if (currentRequestId !== lastRequestIdRef.current) return;
-        if (storedId) {
-          setPersistedGameId(storedId);
-          setShareStatus('ready');
-          // Only write L1 after confirmed Firestore write
-          localStorage.setItem(
-            CACHE_KEYS.DETAIL_CACHE_PREFIX + game.id,
-            JSON.stringify({ detail: mergedDetail, persistedId: storedId })
-          );
-        } else {
-          setShareStatus('error');
-        }
-      });
+      const markReady = (storedId: string) => {
+        setPersistedGameId(storedId);
+        setShareStatus('ready');
+        // Only write L1 after a confirmed Firestore write
+        localStorage.setItem(
+          CACHE_KEYS.DETAIL_CACHE_PREFIX + game.id,
+          JSON.stringify({ detail: mergedDetail, persistedId: storedId })
+        );
+      };
+
+      if (serverPersistedId) {
+        markReady(serverPersistedId);
+      } else {
+        // Server couldn't persist (or is an older version): try the client-side write,
+        // which only succeeds if Firestore rules allow it. Otherwise share stays disabled.
+        setShareStatus('saving');
+        persistGameDetail(mergedDetail).then(storedId => {
+          if (currentRequestId !== lastRequestIdRef.current) return;
+          if (storedId) markReady(storedId);
+          else setShareStatus('error');
+        });
+      }
 
       return true;
     } catch (e) {
